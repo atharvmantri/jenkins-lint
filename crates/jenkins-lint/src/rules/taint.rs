@@ -547,11 +547,16 @@ impl<'a> Walker<'a> {
             // Its methods see its fields, and none of the script's variables.
             Stmt::Class { body, .. } => {
                 let outer = self.scopes.split_off(1);
+                let (inputs, script): (HashMap<_, _>, HashMap<_, _>) = std::mem::take(&mut self.scopes[0])
+                    .into_iter()
+                    .partition(|(_, b)| !matches!(b, Binding::Holds(_, false) | Binding::Map(_)));
+                self.scopes[0] = inputs;
                 let helpers = std::mem::replace(&mut self.helpers, methods(body));
                 let shared = std::mem::replace(&mut self.shared, 2);
                 self.block(body);
                 self.shared = shared;
                 self.helpers = helpers;
+                self.scopes[0].extend(script);
                 self.scopes.extend(outer);
             }
             Stmt::Other { kind, value, pos } => {
@@ -813,12 +818,13 @@ impl<'a> Walker<'a> {
                             join(&mut old, held);
                             held = old;
                         }
-                        // Where the variable is declared, or here.
+                        // Where the variable is declared. Without `def`, it
+                        // is one of the whole script, or a field of the class.
                         let level = self
                             .scopes
                             .iter()
                             .rposition(|s| s.contains_key(name))
-                            .unwrap_or(self.scopes.len() - 1);
+                            .unwrap_or(self.shared.min(self.scopes.len()) - 1);
                         let env = matches!(self.scopes[level].get(name), Some(Binding::Holds(_, true)));
                         let binding = match self.binding(value) {
                             map @ Binding::Map(_) if *op == "=" => map,
@@ -1093,9 +1099,10 @@ impl<'a> Walker<'a> {
         let var = if let Some(var) = name.strip_prefix("env.") {
             var
         } else if let Some(var) = name.strip_prefix("params.") {
-            // A build parameter is an environment variable, unless a
-            // variable of the same name hides it.
-            match binding(var) {
+            // A build parameter is an environment variable, unless another
+            // one of the same name hides it. A Groovy variable does not.
+            let groovy = |b: &&Binding| matches!(b, Binding::Holds(_, false) | Binding::Map(_));
+            match self.scopes.iter().rev().filter_map(|s| s.get(var)).find(|b| !groovy(b)) {
                 None | Some(Binding::Source(Label::Input(_), _, false)) => var,
                 _ => return None,
             }
@@ -1473,15 +1480,22 @@ impl<'a> Walker<'a> {
                 origin: u.origin.or(Some(u.span)),
                 ..u.clone()
             })),
-            Some(Binding::Holds(held, env)) => out.extend(held.iter().map(|u| Use {
-                span,
-                how,
-                via: Some(var.to_string()),
-                via_env: *env,
-                // Where it was first read: through `a = X; b = a`, at X.
-                origin: u.origin.or(Some(u.span)),
-                ..u.clone()
-            })),
+            Some(Binding::Holds(held, env)) => {
+                // `env.X` is still the build's X when only Groovy's X is set.
+                if !env && name.starts_with("env.") {
+                    let input = self.prefixes.iter().find(|(p, _)| var.starts_with(p.as_str()));
+                    out.extend(input.map(|&(_, i)| source(Label::Input(i))));
+                }
+                out.extend(held.iter().map(|u| Use {
+                    span,
+                    how,
+                    via: Some(var.to_string()),
+                    via_env: *env,
+                    // Where it was first read: through `a = X; b = a`, at X.
+                    origin: u.origin.or(Some(u.span)),
+                    ..u.clone()
+                }));
+            }
             None => {
                 let input = match var.strip_prefix("params.") {
                     Some(_) => Some(script_injection::undeclared_parameter()),
