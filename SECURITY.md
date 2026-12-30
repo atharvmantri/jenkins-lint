@@ -14,6 +14,10 @@ write to `jenkinsci-cert@googlegroups.com`.
 [Reporting Security Vulnerabilities](https://www.jenkins.io/security/reporting/)
 on jenkins.io describes how reports are handled and disclosed.
 
+The
+[security policy of the jenkinsci organization](https://github.com/jenkinsci/.github/blob/master/SECURITY.md)
+applies to jenkins-lint as well, including its part on CRA stewardship.
+
 ## What is a vulnerability
 
 A way to make jenkins-lint harm the machine or the person that runs it, for
