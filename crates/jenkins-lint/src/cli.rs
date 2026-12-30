@@ -165,6 +165,9 @@ struct Args {
     #[arg(long, help_heading = "Settings")]
     no_config: bool,
 
+    /// Exit with 1 on warnings too, or when no files are found
+    #[arg(long, conflicts_with = "diff")]
+    fail_on_warning: bool,
     /// Output format
     #[arg(long, value_enum, value_name = "FORMAT", default_value_t = Format::Full)]
     output_format: Format,
@@ -228,6 +231,8 @@ pub struct Options {
     /// --diff: print what the fixes would change instead.
     pub diff: bool,
     pub format: Format,
+    /// --fail-on-warning: warnings fail the run, as errors do.
+    pub fail_on_warning: bool,
     pub skip: Vec<String>,
     pub include: Vec<String>,
     pub verbose: bool,
@@ -296,6 +301,12 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
         return Err(error(
             ErrorKind::ArgumentConflict,
             "--diff cannot be used with --output-format json, sarif or github",
+        ));
+    }
+    if a.fail_on_warning && matches!(a.output_format, Format::Sarif) {
+        return Err(error(
+            ErrorKind::ArgumentConflict,
+            "--fail-on-warning cannot be used with --output-format sarif",
         ));
     }
     let remote = match a.remote {
@@ -383,6 +394,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>, env: impl Fn(&str) -
         show_fixes: a.show_fixes,
         diff: a.diff,
         format: a.output_format,
+        fail_on_warning: a.fail_on_warning,
         skip: a.skip,
         include: a.include,
         verbose: a.verbose,
@@ -628,6 +640,11 @@ impl Checked {
     fn valid(&self) -> bool {
         self.unreadable.is_none() && !self.report.diagnostics.iter().any(|d| d.severity == Severity::Error)
     }
+
+    /// Whether it fails the run.
+    fn fails(&self, o: &Options) -> bool {
+        !self.valid() || !self.findings.is_empty() || (o.fail_on_warning && !self.report.diagnostics.is_empty())
+    }
 }
 
 /// A file's text, or why it cannot be read.
@@ -676,10 +693,15 @@ fn check_file(path: &Path, o: &Options, filter: &Filter, steps: Option<&Catalog>
     } else {
         findings
     };
+    let mut report = report(&text, path, filter, steps);
+    if o.remote.is_some() {
+        // Jenkins knows the agent types it has.
+        report.diagnostics.retain(|d| d.code != Some(crate::validate::UNKNOWN_AGENT_TYPE));
+    }
     Checked {
         analyzed: analyzed && unreadable.is_none(),
         unreadable,
-        report: report(&text, path, filter, steps),
+        report,
         text,
         findings,
         fixed,
@@ -818,7 +840,7 @@ pub fn run(o: Options) -> ExitCode {
     // Nothing to check: don't call Jenkins. A report is still written, so
     // that a tool reading it gets an empty one.
     if files.is_empty() && !report {
-        return ExitCode::SUCCESS;
+        return if o.fail_on_warning { ExitCode::FAILURE } else { ExitCode::SUCCESS };
     }
     let plan = match plan(&files, &o) {
         Ok(p) => p,
@@ -827,6 +849,17 @@ pub fn run(o: Options) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // A directory whose files are all skipped has nothing to check either.
+    // Not for files named one by one, which a pre-commit hook passes.
+    let dirs: Vec<String> = o.paths.iter().filter(|p| p.is_dir()).map(|d| d.display().to_string()).collect();
+    let skipped = !files.is_empty() && !dirs.is_empty() && plan.jobs.iter().all(|j| j.skip.is_some());
+    if skipped {
+        eprintln!(
+            "warning: no files to check found in {}: --include, --skip or the config file skips every file found",
+            dirs.join(", ")
+        );
+    }
+    let nothing = o.fail_on_warning && (files.is_empty() || skipped);
     let offline = plan.settings.iter().all(|s| s.steps.is_none());
     if o.verbose && o.remote.is_none() && offline && !report && !o.diff {
         println!("{OFFLINE_NOTE}");
@@ -836,7 +869,7 @@ pub fn run(o: Options) -> ExitCode {
         Err(code) => return code,
     };
     if report || o.diff {
-        return write_report(&plan, &o, &mut baselines);
+        return write_report(&plan, &o, &mut baselines, nothing);
     }
 
     let mode = o.mode();
@@ -844,7 +877,7 @@ pub fn run(o: Options) -> ExitCode {
     let mut counts = [0usize; 3]; // high, medium, low
     let mut fixed = 0;
     let mut fixable = [0usize; 2]; // safe, unsafe
-    let mut passed = true;
+    let mut passed = !nothing;
     let mut known = 0;
     let mut errors = 0;
     let mut warnings = 0;
@@ -905,7 +938,7 @@ pub fn run(o: Options) -> ExitCode {
                 Severity::Warning => warnings += 1,
             }
         }
-        passed &= c.valid() && c.findings.is_empty();
+        passed &= !c.fails(&o);
         if !c.valid() {
             continue;
         }
@@ -1116,11 +1149,11 @@ fn validate_remote(jenkins: &Jenkins, jobs: &[Job], send: &HashSet<&Path>, o: &O
 }
 
 /// --output-format json, sarif or github, or --diff: the report of every
-/// file.
-fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines) -> ExitCode {
+/// file. `nothing`: --fail-on-warning with no file to check.
+fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines, nothing: bool) -> ExitCode {
     let mode = o.mode();
     let mut unreadable = false;
-    let mut flagged = false;
+    let mut flagged = nothing;
     let mut changed = false;
     let mut items = Vec::new();
     let mut checked = Vec::new();
@@ -1166,7 +1199,7 @@ fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines) -> ExitCode
             }
             continue;
         }
-        flagged |= !c.valid() || !c.findings.is_empty();
+        flagged |= c.fails(o);
         match o.format {
             Format::Json => items.push(serde_json::to_value(file_json(&name, &c.report, &c.findings, &c.fixed)).unwrap_or_default()),
             Format::Github => print!("{}", github_annotations(&name, &c.report, &c.findings)),
@@ -1194,8 +1227,7 @@ fn write_report(plan: &Plan, o: &Options, baselines: &mut Baselines) -> ExitCode
     }
 }
 
-/// "1 error, 3 warnings. ", to lead the summary: they are not findings, and
-/// warnings do not fail the run.
+/// "1 error, 3 warnings. ", to lead the summary: they are not findings.
 fn tally(errors: usize, warnings: usize) -> String {
     let parts: Vec<String> = [(errors, "error"), (warnings, "warning")]
         .iter()

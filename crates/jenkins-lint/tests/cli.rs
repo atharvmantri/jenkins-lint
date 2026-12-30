@@ -556,6 +556,10 @@ fn usage_errors() {
             &["--diff", "--output-format", "json", "J"],
             "--diff cannot be used with --output-format json, sarif or github",
         ),
+        (
+            &["--diff", "--fail-on-warning", "J"],
+            "'--diff' cannot be used with '--fail-on-warning'",
+        ),
         (&["--fix=all", "J"], "unexpected value 'all' for '--fix' found"),
         (
             &["--persona", "everyone", "J"],
@@ -1152,6 +1156,87 @@ fn steps_file() {
              \x20 docs: https://jenkinsci.github.io/jenkins-lint/errors/#invalid-step-parameter\n"
         )
     );
+}
+
+/// Warnings, and finding nothing to check, fail the run when asked.
+#[test]
+fn fail_on_warning() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "Warn.jenkinsfile", &step_pipeline("junit testResultz: 'a.xml'"));
+    write(dir.path(), "Jenkinsfile", VALID);
+    for format in ["full", "concise", "json", "github"] {
+        let args = ["--output-format", format, "Warn.jenkinsfile"];
+        let plain = run(dir.path(), &args);
+        let strict = run(dir.path(), &[&["--fail-on-warning"], &args[..]].concat());
+        assert_eq!((plain.code, strict.code), (0, 1), "{format}");
+        assert_eq!((plain.out, plain.err), (strict.out, strict.err), "{format}");
+        let r = run(dir.path(), &["--fail-on-warning", "--output-format", format, "Jenkinsfile"]);
+        assert_eq!(r.code, 0, "{format}");
+    }
+    // SARIF exits with 0 so that the report can be uploaded: the two do not go together.
+    let r = run(dir.path(), &["--fail-on-warning", "--output-format", "sarif", "Warn.jenkinsfile"]);
+    assert_eq!(r.code, 2);
+    assert!(
+        r.err
+            .starts_with("error: --fail-on-warning cannot be used with --output-format sarif\n"),
+        "{}",
+        r.err
+    );
+    // A warning that is turned off does not count.
+    let r = run(
+        dir.path(),
+        &["--fail-on-warning", "--ignore", "invalid-step-parameter", "Warn.jenkinsfile"],
+    );
+    assert_eq!(r.code, 0, "{}", r.err);
+
+    // With --remote, Jenkins decides about an agent type from a plugin.
+    let jenkins = fake_jenkins(200);
+    write(
+        dir.path(),
+        "Ecs.jenkinsfile",
+        &VALID.replace("agent any", "agent { ecs { inheritFrom 'a' } }"),
+    );
+    let r = run(dir.path(), &["--fail-on-warning", "Ecs.jenkinsfile"]);
+    assert_eq!(r.code, 1);
+    let r = run(dir.path(), &["--fail-on-warning", "--remote", &jenkins.url, "Ecs.jenkinsfile"]);
+    assert_eq!((r.code, r.err.as_str()), (0, ""));
+
+    let empty = tempfile::tempdir().unwrap();
+    for args in [
+        &["--fail-on-warning", "."][..],
+        &["--fail-on-warning", "--output-format", "json", "."],
+    ] {
+        let r = run(empty.path(), args);
+        assert_eq!((r.code, r.err.as_str()), (1, "warning: no files to check found in .\n"), "{args:?}");
+    }
+}
+
+#[test]
+fn every_file_skipped() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "Jenkinsfile", VALID);
+    write(dir.path(), "ci/Jenkinsfile", VALID);
+    let warning = "warning: no files to check found in .: --include, --skip or the config file skips every file found\n";
+    // A pattern that leaves nothing, such as a typo.
+    for args in [
+        &["--include", "*.jenkinsfle", "."][..],
+        &["--skip", "Jenkinsfile", "."],
+        &["--output-format", "json", "--include", "*.jenkinsfle", "."],
+    ] {
+        let r = run(dir.path(), args);
+        assert_eq!((r.code, r.err.as_str()), (0, warning), "{args:?}");
+        let r = run(dir.path(), &[&["--fail-on-warning"], args].concat());
+        assert_eq!((r.code, r.err.as_str()), (1, warning), "{args:?}");
+    }
+    write(dir.path(), ".jenkins-lint.yml", "skip: [\"**\"]\n");
+    let r = run(dir.path(), &["--fail-on-warning", "."]);
+    assert_eq!((r.code, r.err.as_str()), (1, warning));
+    // Not when some file is checked.
+    let r = run(dir.path(), &["--no-config", "--fail-on-warning", "--skip", "ci/*", "."]);
+    assert_eq!((r.code, r.err.as_str()), (0, ""));
+    // Not for files named one by one, which a pre-commit hook passes.
+    let r = run(dir.path(), &["--fail-on-warning", "Jenkinsfile", "ci/Jenkinsfile"]);
+    assert_eq!((r.code, r.out.as_str(), r.err.as_str()), (0, "", ""));
 }
 
 #[test]
