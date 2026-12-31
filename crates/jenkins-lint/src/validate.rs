@@ -1285,18 +1285,69 @@ impl Validator<'_> {
                     self.when_condition(child);
                 }
             }
-            "expression" => {
-                if c.body.is_none() {
-                    self.err(c.pos, "Expected a block for expression");
-                }
-            }
-            _ => {
+            "expression" => match c.body {
+                None => self.err(c.pos, "Expected a block for expression"),
+                Some([]) => self.err(c.pos, "Groovy compilation error(s) in expression."),
+                Some(_) => {}
+            },
+            name => {
                 if c.body.is_some() {
                     self.err(
                         c.pos,
-                        format!("No children when conditions are allowed for when condition \"{}\".", c.name),
+                        format!("No children when conditions are allowed for when condition \"{name}\"."),
                     );
+                } else {
+                    self.check_when_args(name, &c);
                 }
+            }
+        }
+    }
+
+    fn check_when_args(&mut self, name: &str, c: &Section) {
+        fn edit_distance(a: &str, b: &str) -> usize {
+            let b: Vec<char> = b.chars().collect();
+            let mut prev: Vec<usize> = (0..=b.len()).collect();
+            let mut curr = vec![0; b.len() + 1];
+            for (i, ac) in a.chars().enumerate() {
+                curr[0] = i + 1;
+                for (j, &bc) in b.iter().enumerate() {
+                    let cost = usize::from(ac != bc);
+                    curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
+                }
+                std::mem::swap(&mut prev, &mut curr);
+            }
+            prev[b.len()]
+        }
+        let (required, optional): (&[&str], &[&str]) = match name {
+            "branch" => (&["pattern"], &["comparator"]),
+            "tag" => (&["pattern"], &["comparator"]),
+            "environment" => (&["name", "value"], &["ignoreCase"]),
+            "equals" => (&["expected", "actual"], &[]),
+            _ => return,
+        };
+        let has_named = c.args.iter().any(|a| matches!(a, Arg::Named { .. }));
+        if !has_named && !c.args.is_empty() {
+            // Positional shorthand like `branch 'main'` or `tag 'v*'`.
+            return;
+        }
+        let mut seen = HashSet::new();
+        for arg in &c.args {
+            if let Arg::Named { key, pos, .. } = arg {
+                if !required.contains(&key.as_str()) && !optional.contains(&key.as_str()) {
+                    let msg = if let Some(suggestion) = required.iter().chain(optional.iter()).find(|cand| edit_distance(key, cand) <= 2) {
+                        format!("Invalid parameter \"{key}\", did you mean \"{suggestion}\"?")
+                    } else {
+                        format!("Invalid parameter \"{key}\"")
+                    };
+                    self.err(*pos, msg);
+                } else {
+                    seen.insert(key.as_str());
+                }
+            }
+        }
+        for req in required {
+            if !seen.contains(req) {
+                self.err(c.pos, format!("Missing required parameter: \"{req}\""));
             }
         }
     }
@@ -1358,6 +1409,8 @@ impl Validator<'_> {
             let fields = axis.body.unwrap_or(&[]);
             let mut has_name = false;
             let mut value_kinds = 0;
+            let mut seen_values = false;
+            let mut seen_not_values = false;
             for f in fields {
                 let Some(field) = f.section() else {
                     self.err(f.pos(), "Expected an axis");
@@ -1382,9 +1435,22 @@ impl Validator<'_> {
                         }
                     }
                     "values" | "notValues" => {
-                        value_kinds += 1;
-                        if field.name == "notValues" && !exclude {
-                            self.err(field.pos, "Expected an axis");
+                        if field.name == "values" {
+                            if seen_values {
+                                self.err(field.pos, "Multiple occurrences of the values section");
+                            }
+                            seen_values = true;
+                        } else {
+                            if seen_not_values {
+                                self.err(field.pos, "Multiple occurrences of the notValues section");
+                            }
+                            seen_not_values = true;
+                            if !exclude {
+                                self.err(field.pos, "Expected an axis");
+                            }
+                        }
+                        if !field.args.is_empty() {
+                            value_kinds += 1;
                         }
                         let mut vals = HashSet::new();
                         for a in &field.args {

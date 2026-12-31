@@ -647,19 +647,14 @@ error: Expected a when condition
 error: Empty when closure, remove the property or add some content.
 
 [e160_when_argument_missing]
-# Differs: Known gap: the arguments of a when condition are not checked yet.
-# Jenkins: Missing required parameter: "value"
-valid
+error: Missing required parameter: "value"
 
 [e161_when_argument_unknown]
-# Differs: Known gap: the arguments of a when condition are not checked yet.
-# Jenkins: Invalid parameter "patern", did you mean "pattern"?
-valid
+error: Invalid parameter "patern", did you mean "pattern"?
+error: Missing required parameter: "pattern"
 
 [e162_when_expression_empty]
-# Differs: Known gap: an empty expression block is not reported yet.
-# Jenkins: Groovy compilation error(s) in expression. Error(s): "Ambiguous expression could be either a parameterless closure expression or an isolated open code block; solution: Add an explicit closure parameter list, e.g. {it -> ...}, or force it to be treated as an open block by giving it a label, e.g. L:{...}"
-valid
+error: Groovy compilation error(s) in expression.
 
 [e163_matrix_axes_empty]
 error: No axis directives specified
@@ -682,14 +677,10 @@ error: Expected string literal
 error: Expected an axis
 
 [e168_matrix_axis_values_twice]
-# Differs: Known gap: a second values line is not reported yet.
-# Jenkins: Multiple occurrences of the values section
-valid
+error: Multiple occurrences of the values section
 
 [e169_matrix_axis_values_empty]
-# Differs: Known gap: values without a value is not reported yet.
-# Jenkins: Missing required section "values"
-valid
+error: Missing required section "values"
 
 [e170_matrix_axis_value_shapes]
 error: Expected string literal but got "x${y}"
