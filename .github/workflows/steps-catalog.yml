@@ -55,11 +55,11 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c "$BRANCH"
-          git commit -am "chore: Update the step catalog" -m "$SUMMARY"
+          git commit -am "chore: update the step catalog" -m "$SUMMARY"
           git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$BRANCH"
           open=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?head=${GITHUB_REPOSITORY_OWNER}:${BRANCH}&state=open" --jq length)
           if [ "$open" = 0 ]; then
-            number=$(gh api "repos/${GITHUB_REPOSITORY}/pulls" -f title="chore: Update the step catalog" -f head="$BRANCH" -f base=main \
+            number=$(gh api "repos/${GITHUB_REPOSITORY}/pulls" -f title="chore: update the step catalog" -f head="$BRANCH" -f base=main \
               -f body="The weekly update of the step catalog of \`--plugins\` and of the plugin health scores: $SUMMARY. Made by \`scripts/steps_catalog.py\` and \`scripts/plugin_health.py\`." \
               --jq .number)
             # The autolabeler does not run on PRs opened with GITHUB_TOKEN.
