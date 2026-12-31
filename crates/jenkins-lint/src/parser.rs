@@ -1251,7 +1251,9 @@ impl Parser {
     }
 
     fn named_key_ahead(&self) -> bool {
-        matches!(self.peek().kind, TokKind::Ident(_) | TokKind::Str { .. } | TokKind::Num(_)) && self.peek_at(1).is_punct(":")
+        matches!(self.peek().kind, TokKind::Ident(_) | TokKind::Str { .. } | TokKind::Num(_))
+            && self.peek_at(1).is_punct(":")
+            && !self.peek_at(1).nl_before
     }
 
     /// At the name of an argument: Groovy takes each name once.
@@ -1318,7 +1320,7 @@ impl Parser {
                 };
                 args.push(Arg::Pos(arg));
             }
-            if !self.eat(",") {
+            if self.peek().nl_before || !self.eat(",") {
                 break;
             }
         }
