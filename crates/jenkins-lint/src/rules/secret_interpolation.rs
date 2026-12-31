@@ -182,12 +182,21 @@ fn what(name: &str, kind: Kind) -> String {
 
 fn shell_message(f: &Flow, kind: Kind, scripts: &[Script]) -> String {
     let (n, step) = (&f.value.name, f.step.as_str());
+    let mut chars = n.chars();
+    let valid_ident =
+        matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_') && chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
+    let sh_ref = if valid_ident {
+        format!("\"${n}\"")
+    } else {
+        format!("\"$(printenv '{n}')\"")
+    };
     let example = match step {
         "bat" => format!("bat '... %{n}% ...'"),
-        "powershell" | "pwsh" => format!("{step} '... $env:{n} ...'"),
-        "docker.build" => format!("docker.build(image, '... \"${n}\" ...')"),
-        "run" | "withRun" => format!("{step}('... \"${n}\" ...')"),
-        _ => format!("{step} '... \"${n}\" ...'"),
+        "powershell" | "pwsh" if valid_ident => format!("{step} '... $env:{n} ...'"),
+        "powershell" | "pwsh" => format!("{step} '... ${{env:{n}}} ...'"),
+        "docker.build" => format!("docker.build(image, '... {sh_ref} ...')"),
+        "run" | "withRun" => format!("{step}('... {sh_ref} ...')"),
+        _ => format!("{step} '... {sh_ref} ...'"),
     };
     // The step may be called with another variable than this one.
     let fix = if f.library.is_some() {

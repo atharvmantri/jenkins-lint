@@ -668,14 +668,30 @@ fn env_name(v: &str) -> String {
     name
 }
 
+fn is_shell_ident(var: &str) -> bool {
+    let mut chars = var.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_alphabetic() || c == '_') && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 /// How a step reads environment variable `var` safely.
 fn read(step: &str, var: &str) -> String {
+    let sh_ref = if is_shell_ident(var) {
+        format!("\"${var}\"")
+    } else {
+        format!("\"$(printenv '{var}')\"")
+    };
     match step {
         "bat" => format!("in bat, %{var}% is expanded before cmd reads the line, so turn on delayed expansion and use !{var}!"),
-        "powershell" | "pwsh" => format!("{step} '... $env:{var} ...'"),
-        "docker.build" => format!("docker.build(image, '... \"${var}\" ...')"),
-        "run" | "withRun" => format!("{step}('... \"${var}\" ...')"),
-        _ => format!("{step} '... \"${var}\" ...'"),
+        "powershell" | "pwsh" => {
+            if is_shell_ident(var) {
+                format!("{step} '... $env:{var} ...'")
+            } else {
+                format!("{step} '... ${{env:{var}}} ...'")
+            }
+        }
+        "docker.build" => format!("docker.build(image, '... {sh_ref} ...')"),
+        "run" | "withRun" => format!("{step}('... {sh_ref} ...')"),
+        _ => format!("{step} '... {sh_ref} ...'"),
     }
 }
 
