@@ -301,6 +301,9 @@ impl Parser {
             if let (Stmt::MethodDef { pos, .. }, true, None) = (&stmt, close.is_some(), misplaced) {
                 misplaced = Some(*pos);
             }
+            if let (Stmt::Other { kind: "import", pos, .. }, true) = (&stmt, close.is_some()) {
+                return Err(Diagnostic::error(*pos, "import statements are only allowed at the top level"));
+            }
             out.push(stmt);
             let t = self.peek();
             if !(t.nl_before || t.is_punct(";") || t.is_punct("}") || matches!(t.kind, TokKind::Eof)) {
