@@ -262,8 +262,9 @@ fn is_pipeline_file(path: &Path, in_library: bool, in_jenkinsfile_d: bool) -> bo
         return read_lossy(path).is_some_and(|t| looks_like_pipeline(&t));
     }
     let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase());
-    // Jenkinsfile_k8s, or Jenkinsfile.d/release, may only call a library step.
-    if name.starts_with("jenkinsfile") && !extension.as_ref().is_some_and(|e| OTHER_LANGUAGES.contains(&e.as_str()))
+    // Jenkinsfile_k8s, web-Jenkinsfile, or Jenkinsfile.d/release, may only call a library step.
+    if (name.starts_with("jenkinsfile") || (name.ends_with("jenkinsfile") && extension.is_none()))
+        && !extension.as_ref().is_some_and(|e| OTHER_LANGUAGES.contains(&e.as_str()))
         || in_jenkinsfile_d && extension.is_none()
     {
         return read_lossy(path).is_some_and(|t| looks_like_pipeline(&t) || runs_code(&t));
