@@ -18,7 +18,7 @@ none
 6:14 medium medium regular params.VERSION
 
 [fp02_number_in_brackets]
-10:15 high medium regular number
+10:15 low low auditor number
 
 [tn01_environment_in_single_quotes]
 none
