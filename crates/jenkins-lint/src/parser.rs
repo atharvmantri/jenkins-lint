@@ -329,7 +329,11 @@ impl Parser {
         self.expect("@")?;
         self.qualified_name()?;
         if self.peek().is_punct("(") && !self.peek().nl_before {
-            self.skip_balanced("(", ")")?;
+            self.next();
+            if !self.peek().is_punct(")") {
+                self.call_args()?;
+            }
+            self.expect(")")?;
         }
         Ok(())
     }
