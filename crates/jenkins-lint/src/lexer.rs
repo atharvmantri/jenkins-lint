@@ -204,7 +204,7 @@ impl<'a> Lexer<'a> {
     fn bump(&mut self) -> Option<char> {
         let c = self.chars.get(self.i).copied()?;
         self.i += 1;
-        if c == '\n' {
+        if c == '\n' || (c == '\r' && self.peek(0) != Some('\n')) {
             self.line += 1;
             self.col = 1;
         } else {
@@ -263,7 +263,7 @@ impl<'a> Lexer<'a> {
         // Shebang line.
         if self.start_of_file && self.starts_with("#!") {
             while let Some(c) = self.peek(0) {
-                if c == '\n' {
+                if c == '\n' || (c == '\r' && self.peek(1) != Some('\n')) {
                     break;
                 }
                 self.bump();
@@ -275,6 +275,10 @@ impl<'a> Lexer<'a> {
             loop {
                 match self.peek(0) {
                     Some('\n') => {
+                        nl = true;
+                        self.bump();
+                    }
+                    Some('\r') if self.peek(1) != Some('\n') => {
                         nl = true;
                         self.bump();
                     }
@@ -301,7 +305,7 @@ impl<'a> Lexer<'a> {
                         self.bump();
                         let mut text = String::new();
                         while let Some(c) = self.peek(0) {
-                            if c == '\n' {
+                            if c == '\n' || (c == '\r' && self.peek(1) != Some('\n')) {
                                 break;
                             }
                             text.push(c);
@@ -321,6 +325,7 @@ impl<'a> Lexer<'a> {
                             }
                             match self.bump() {
                                 Some('\n') => nl = true,
+                                Some('\r') if self.peek(0) != Some('\n') => nl = true,
                                 Some(_) => {}
                                 None => return Err(self.err(start, "Unterminated comment")),
                             }
