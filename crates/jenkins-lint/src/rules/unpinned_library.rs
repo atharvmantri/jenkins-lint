@@ -41,7 +41,7 @@ pub fn check(stmts: &[Stmt], annotations: &[Annotation]) -> Vec<Finding> {
     }
     visit(stmts, &mut |node| {
         let Node::Expr(e) = node else { return };
-        let Some(section) = e.section() else { return };
+        let Some(section) = e.step_section() else { return };
         match section.name {
             // The step: `library 'lib@main'`, `library identifier: 'lib@main', ...`.
             "library" => request(&section, "library", &mut requests),

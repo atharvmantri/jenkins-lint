@@ -22,7 +22,7 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
     visit(stmts, &mut |node| {
         // A call, not a variable named `input`.
         let Node::Expr(e @ Expr::Call { .. }) = node else { return };
-        let Some(section) = e.section() else { return };
+        let Some(section) = e.step_section() else { return };
         if section.name != "input" {
             return;
         }
@@ -129,7 +129,7 @@ fn trusted_maps(stmts: &[Stmt]) -> HashSet<&str> {
             }
             Node::Expr(Expr::Ident { name, .. }) => *uses.entry(name.as_str()).or_default() += 1,
             Node::Expr(e @ Expr::Call { .. }) => {
-                let Some(section) = e.section() else { return };
+                let Some(section) = e.step_section() else { return };
                 if section.name != "input" {
                     return;
                 }

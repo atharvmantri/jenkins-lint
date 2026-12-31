@@ -24,7 +24,7 @@ pub fn check(stmts: &[Stmt]) -> Vec<Finding> {
     let mut findings = Vec::new();
     visit(stmts, &mut |node| {
         let Node::Expr(e) = node else { return };
-        let Some(section) = e.section() else { return };
+        let Some(section) = e.step_section() else { return };
         match section.name {
             // Declarative: `agent { label 'x' }`, `agent { node { label 'x' } }`
             // and the `label` of `docker`, `dockerfile` and other agent types.
