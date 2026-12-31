@@ -304,8 +304,12 @@ impl Validator<'_> {
         let Some(Arg::Pos(Expr::Closure { body, .. })) = args.last() else {
             return;
         };
+        let mut local_pipeline = false;
         for inner in body {
-            if inner.section().is_some_and(|sec| sec.name == "pipeline" && sec.body.is_some()) {
+            if matches!(inner, Stmt::Decl { names, .. } if names.iter().any(|n| n == "pipeline")) {
+                local_pipeline = true;
+            }
+            if !local_pipeline && inner.section().is_some_and(|sec| sec.name == "pipeline" && sec.body.is_some()) {
                 self.err(inner.pos(), "pipeline block must be at the top-level, not within another block.");
             }
             self.no_nested_pipeline(inner);
