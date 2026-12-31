@@ -394,7 +394,7 @@ fn webhook_variable(e: &Expr, lower: bool, open: bool) -> Option<(String, &'stat
 /// format: `$.after`, `$.pull_request.number`, `$.object_kind`.
 fn is_fixed_format(path: &str) -> bool {
     let last = path.rsplit(['.', '[']).next().unwrap_or("");
-    let last = last.trim_end_matches([']', '\'', '"']);
+    let last = last.trim_matches([']', '\'', '"']);
     const FIXED: &[&str] = &[
         "after",
         "before",
