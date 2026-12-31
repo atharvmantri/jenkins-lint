@@ -736,6 +736,20 @@ impl Validator<'_> {
                 );
                 return;
             }
+            "options" | "post" | "when" | "triggers" | "failFast" | "steps" | "agent" | "tools" | "parameters" => {
+                self.err(
+                    e.pos(),
+                    format!("Invalid step \"{name}\" used - not allowed in this context - {name} cannot be used inside steps"),
+                );
+                return;
+            }
+            "input" if matches!(args.last(), Some(Arg::Pos(Expr::Closure { .. }))) => {
+                self.err(
+                    e.pos(),
+                    "Invalid step \"input\" used - not allowed in this context - input cannot be used inside steps",
+                );
+                return;
+            }
             _ => {}
         }
         if let Some((c, scope)) = self.steps {
