@@ -423,18 +423,43 @@ impl Validator<'_> {
             }
             let t = &types[0];
             if !AGENT_TYPES.contains(&t.name) {
-                // Plugins can add agent types, so this cannot be a hard error offline.
-                self.diags.push(
-                    Diagnostic::warning(
+                let suggestion = AGENT_TYPES.iter().copied().find(|cand| {
+                    let b: Vec<char> = cand.chars().collect();
+                    let mut prev: Vec<usize> = (0..=b.len()).collect();
+                    let mut curr = vec![0; b.len() + 1];
+                    for (i, ac) in t.name.chars().enumerate() {
+                        curr[0] = i + 1;
+                        for (j, &bc) in b.iter().enumerate() {
+                            let cost = usize::from(ac != bc);
+                            curr[j + 1] = (prev[j + 1] + 1).min(curr[j] + 1).min(prev[j] + cost);
+                        }
+                        std::mem::swap(&mut prev, &mut curr);
+                    }
+                    prev[b.len()] <= 2
+                });
+                if let Some(near) = suggestion {
+                    self.err(
                         t.pos,
                         format!(
-                            "Agent type \"{}\" is not built in (built-in types: {}). Ignore this if a plugin provides it.",
+                            "Agent type \"{}\" is not built in, did you mean \"{near}\"? (built-in types: {}).",
                             t.name,
                             list(AGENT_TYPES)
                         ),
-                    )
-                    .code(UNKNOWN_AGENT_TYPE),
-                );
+                    );
+                } else {
+                    // Plugins can add agent types, so this cannot be a hard error offline.
+                    self.diags.push(
+                        Diagnostic::warning(
+                            t.pos,
+                            format!(
+                                "Agent type \"{}\" is not built in (built-in types: {}). Ignore this if a plugin provides it.",
+                                t.name,
+                                list(AGENT_TYPES)
+                            ),
+                        )
+                        .code(UNKNOWN_AGENT_TYPE),
+                    );
+                }
                 return;
             }
             self.agent_params(t);
